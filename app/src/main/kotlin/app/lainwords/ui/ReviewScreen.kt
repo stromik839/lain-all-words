@@ -3,6 +3,7 @@ package app.lainwords.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -178,6 +179,41 @@ private fun ReviewContent(number: Int, initial: Session, video: File?, onBack: (
         dialog = d
     }
     var menu by remember { mutableStateOf(false) }
+
+    // photos and hints of the characters (a long press on a name)
+    var cropFor by remember { mutableStateOf<Pair<String, android.graphics.Bitmap>?>(null) }
+    var hintFor by remember { mutableStateOf<String?>(null) }
+    var pickFor by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(settings.cast, settings.outFolder) {
+        withContext(Dispatchers.IO) { CastPhotos.preload(Cast.names(settings.cast) + Cast.SIGN) }
+    }
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetContent(),
+    ) { uri ->
+        val name = pickFor
+        pickFor = null
+        if (uri != null && name != null) {
+            scope.launch {
+                val bmp = withContext(Dispatchers.IO) { CastPhotos.decode(context, uri) }
+                if (bmp != null) cropFor = name to bmp else toast("Картинка не открылась")
+            }
+        }
+    }
+    val castActions = remember {
+        CastActions(
+            fromFrame = { name ->
+                val frame = c.snapshot()
+                if (frame == null) toast("Кадра нет: видео сейчас не показывает картинку") else cropFor = name to frame
+            },
+            fromGallery = { name ->
+                pickFor = name
+                runCatching { picker.launch("image/*") }.onFailure { toast("Не открылась галерея") }
+            },
+            removePhoto = { name -> scope.launch(Dispatchers.IO) { CastPhotos.remove(name) } },
+            editHint = { name -> hintFor = name },
+        )
+    }
+
     val review = c.review(settings)
     val cur = c.current
     val curIndex = review.lines.indexOfFirst { it.id == cur?.id }
@@ -225,7 +261,7 @@ private fun ReviewContent(number: Int, initial: Session, video: File?, onBack: (
                 }
                 Column(Modifier.weight(1f).fillMaxHeight().padding(top = 8.dp, end = 8.dp).navigationBarsPadding()) {
                     linePart()
-                    BottomTabs(c, settings, cur, onNewName = { openDialog(ReviewDialog.NewName) })
+                    BottomTabs(c, settings, cur, onNewName = { openDialog(ReviewDialog.NewName) }, actions = castActions)
                 }
             }
         } else {
@@ -233,7 +269,7 @@ private fun ReviewContent(number: Int, initial: Session, video: File?, onBack: (
                 top()
                 videoPart(Modifier.padding(horizontal = 8.dp))
                 linePart()
-                BottomTabs(c, settings, cur, onNewName = { openDialog(ReviewDialog.NewName) })
+                BottomTabs(c, settings, cur, onNewName = { openDialog(ReviewDialog.NewName) }, actions = castActions)
             }
         }
     }
@@ -253,6 +289,24 @@ private fun ReviewContent(number: Int, initial: Session, video: File?, onBack: (
             },
             dismissButton = { TextButton(onClick = { c.finished = false }) { Text("Остаться") } },
         )
+    }
+
+    cropFor?.let { (name, frame) ->
+        CropDialog(name, frame, onDismiss = { cropFor = null }) { pic ->
+            cropFor = null
+            scope.launch(Dispatchers.IO) {
+                runCatching { CastPhotos.save(name, pic) }.onFailure { withContext(Dispatchers.Main) { toast("Фото не сохранилось") } }
+            }
+        }
+    }
+    hintFor?.let { name ->
+        TextDialog(
+            "Кто это: $name", settings.hintOf(name) ?: "", Cast.hints[name]?.takeIf { it != settings.hintOf(name) },
+            onDismiss = { hintFor = null },
+        ) { text ->
+            app.settings.update { it.copy(castHints = it.castHints + (name to text.trim())) }
+            hintFor = null
+        }
     }
 
     when (dialog) {
@@ -493,6 +547,10 @@ private fun LineCard(c: ReviewController, cur: Line?, index: Int, total: Int, on
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Говорит: ", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                cur.speaker?.let { who ->
+                    CastAvatar(who, 22.dp)
+                    if (CastPhotos.has(who)) Spacer(Modifier.width(6.dp))
+                }
                 Text(
                     cur.speaker ?: "не выбрано",
                     style = MaterialTheme.typography.bodyMedium,
@@ -536,6 +594,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.BottomTabs(
     settings: Settings,
     cur: Line?,
     onNewName: () -> Unit,
+    actions: CastActions,
 ) {
     var tab by remember { mutableIntStateOf(0) }
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
@@ -543,53 +602,104 @@ private fun androidx.compose.foundation.layout.ColumnScope.BottomTabs(
         SegmentedButton(selected = tab == 1, onClick = { tab = 1 }, shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text("Все реплики") }
     }
     Box(Modifier.weight(1f).fillMaxWidth()) {
-        if (tab == 0) CastPanel(settings.cast, cur?.speaker, onPick = { c.pick(it) }, onNewName = onNewName)
+        if (tab == 0) CastPanel(settings, cur?.speaker, onPick = { c.pick(it) }, onNewName = onNewName, actions = actions)
         else LinesPanel(c, settings)
     }
 }
 
+/** What a long press on a name offers: a photo from the frame or the gallery, the hint under the name. */
+class CastActions(
+    val fromFrame: (String) -> Unit,
+    val fromGallery: (String) -> Unit,
+    val removePhoto: (String) -> Unit,
+    val editHint: (String) -> Unit,
+)
+
 @Composable
-private fun CastPanel(groups: List<CastGroup>, selected: String?, onPick: (String) -> Unit, onNewName: () -> Unit) {
+private fun CastPanel(settings: Settings, selected: String?, onPick: (String) -> Unit, onNewName: () -> Unit, actions: CastActions) {
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.background.luminance() < 0.5f
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        for ((gi, g) in groups.withIndex()) {
+        for ((gi, g) in settings.cast.withIndex()) {
             if (g.names.isEmpty()) continue
             Text(g.title, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (name in g.names) {
-                    NameButton(name, selected == name, big = gi == 0, color = speakerColor(name, scheme, dark)) { onPick(name) }
+                    NameButton(
+                        name, if (settings.showHints) settings.hintOf(name) else null, selected == name, big = gi == 0,
+                        color = speakerColor(name, scheme, dark), actions = actions,
+                    ) { onPick(name) }
                 }
             }
         }
         FlowRow {
-            NameButton("＋ Кто-то другой…", false, big = false, color = scheme.outline, onClick = onNewName)
+            NameButton("＋ Кто-то другой…", null, false, big = false, color = scheme.outline, actions = null, onClick = onNewName)
         }
+        Hint("Долгое нажатие на имя — фото персонажа из кадра и подсказка, кто это.")
         Spacer(Modifier.height(12.dp))
     }
 }
 
 @Composable
-private fun NameButton(name: String, selected: Boolean, big: Boolean, color: Color, onClick: () -> Unit) {
+private fun NameButton(
+    name: String,
+    hint: String?,
+    selected: Boolean,
+    big: Boolean,
+    color: Color,
+    actions: CastActions?,
+    onClick: () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) color.copy(alpha = 0.28f) else scheme.surfaceContainerHigh)
-            .border(if (selected) 2.dp else 1.dp, color.copy(alpha = if (selected) 1f else 0.6f), RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = if (big) 16.dp else 12.dp, vertical = if (big) 12.dp else 9.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            name,
-            style = if (big) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
-            fontWeight = if (selected || big) FontWeight.SemiBold else FontWeight.Normal,
-            color = scheme.onSurface,
-        )
+    var menu by remember { mutableStateOf(false) }
+    val rev = CastPhotos.revision.intValue
+    val photo = remember(name, rev) { CastPhotos.cached(name) }
+    Box {
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (selected) color.copy(alpha = 0.28f) else scheme.surfaceContainerHigh)
+                .border(if (selected) 2.dp else 1.dp, color.copy(alpha = if (selected) 1f else 0.6f), RoundedCornerShape(12.dp))
+                .combinedClickable(onClick = onClick, onLongClick = if (actions != null) ({ menu = true }) else null)
+                .padding(
+                    start = if (photo != null) 6.dp else if (big) 16.dp else 12.dp,
+                    end = if (big) 16.dp else 12.dp,
+                    top = if (big) 10.dp else 7.dp,
+                    bottom = if (big) 10.dp else 7.dp,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (photo != null) {
+                androidx.compose.foundation.Image(
+                    photo, null,
+                    Modifier.size(if (big) 36.dp else 30.dp).clip(androidx.compose.foundation.shape.CircleShape),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                )
+                Spacer(Modifier.width(8.dp))
+            }
+            Column(Modifier.widthIn(max = 190.dp)) {
+                Text(
+                    name,
+                    style = if (big) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (selected || big) FontWeight.SemiBold else FontWeight.Normal,
+                    color = scheme.onSurface,
+                )
+                if (hint != null) {
+                    Text(hint, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        if (actions != null) {
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("Фото из кадра") }, onClick = { menu = false; actions.fromFrame(name) })
+                DropdownMenuItem(text = { Text("Фото из галереи…") }, onClick = { menu = false; actions.fromGallery(name) })
+                if (photo != null) DropdownMenuItem(text = { Text("Убрать фото") }, onClick = { menu = false; actions.removePhoto(name) })
+                DropdownMenuItem(text = { Text("Подсказка, кто это…") }, onClick = { menu = false; actions.editHint(name) })
+            }
+        }
     }
 }
 

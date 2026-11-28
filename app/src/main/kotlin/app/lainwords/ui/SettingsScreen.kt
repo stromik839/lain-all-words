@@ -83,6 +83,8 @@ fun SettingsScreen(nav: Navigator) {
             }
             Group("Персонажи") {
                 Hint("Кнопки с именами на экране проверки: ${Cast.names(s.cast).size} имён в ${s.cast.size} группах.")
+                SwitchRow("Подсказки под именами", s.showHints, "Кто это: «старшая сестра Лэйн», «диджей в «Сайберии»»…") { v -> store.update { it.copy(showHints = v) } }
+                Hint("Фото персонажа: долгое нажатие на его имя на экране проверки → «Фото из кадра».")
                 OutlinedButton(onClick = { nav.open(Screen.Cast) }) { Text("Изменить список") }
             }
             Group("Видео") {

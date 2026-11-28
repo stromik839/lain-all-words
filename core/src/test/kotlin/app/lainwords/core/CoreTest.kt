@@ -237,6 +237,24 @@ class SessionTest {
     }
 
     @Test
+    fun castMergeAddsNewNamesOnly() {
+        val old = listOf(
+            CastGroup("Лэйн", listOf("Лэйн")),
+            CastGroup("Голоса и прочие", listOf("Нави", "Голос", "Диктор", "Мой персонаж")),
+        )
+        val merged = Cast.merge(old)
+        val voices = merged.first { it.title == "Голоса и прочие" }.names
+        // the new name comes right after the one it follows in the default list
+        assertEquals(listOf("Нави", "Голос", Cast.INTRO, "Диктор"), voices.take(4))
+        assertTrue("Мой персонаж" in voices)
+        // nothing is repeated, every default name is there
+        assertEquals(Cast.names(merged).size, merged.sumOf { it.names.size })
+        assertTrue(Cast.names(Cast.default).all { it in Cast.names(merged) })
+        // a list that has everything stays as it is
+        assertEquals(Cast.default, Cast.merge(Cast.default))
+    }
+
+    @Test
     fun lainVariants() {
         assertTrue(Cast.isLain("Лэйн"))
         assertTrue(Cast.isLain("Злая Лэйн"))

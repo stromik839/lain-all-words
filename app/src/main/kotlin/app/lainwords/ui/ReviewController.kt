@@ -333,6 +333,12 @@ class ReviewController(
 
     fun videoPosition(): Long = player?.position() ?: position
 
+    /** The frame on the screen now, for a character's photo (the video is paused first). */
+    fun snapshot(): android.graphics.Bitmap? {
+        pause()
+        return player?.snapshot()
+    }
+
     /** The first line not looked at yet (after the current one, wrapping around). */
     fun toUnreviewed(): Boolean {
         val l = review().nextUnreviewed(session.cursorId) ?: return false

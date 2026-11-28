@@ -1,6 +1,9 @@
 package app.lainwords.player
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.view.TextureView
+import android.view.ViewGroup
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -120,6 +123,18 @@ class VideoPlayer(context: Context, settings: Settings) {
             runCatching { player.detachViews() }
             layout = null
         }
+    }
+
+    /** The picture on the screen right now (for a character's photo); null when there is none. */
+    fun snapshot(): Bitmap? {
+        fun find(v: View): TextureView? = when (v) {
+            is TextureView -> v
+            is ViewGroup -> (0 until v.childCount).firstNotNullOfOrNull { find(v.getChildAt(it)) }
+            else -> null
+        }
+        val tv = layout?.let(::find) ?: return null
+        if (!tv.isAvailable) return null
+        return runCatching { tv.bitmap }.getOrNull()
     }
 
     val isPlaying: Boolean get() = runCatching { player.isPlaying }.getOrDefault(false)

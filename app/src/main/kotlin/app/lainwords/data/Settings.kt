@@ -68,9 +68,17 @@ data class Settings(
     val theme: ThemeMode = ThemeMode.DARK,
     val accent: Accent = Accent.MALACHITE,
     val cast: List<CastGroup> = Cast.default,
+    /** Which [Cast.VERSION] the saved list has seen (newer default names are added once). */
+    val castVersion: Int = 0,
+    /** A few words under every name on the buttons (who it is). */
+    val showHints: Boolean = true,
+    /** Hints under the names, changed by hand (the rest come from [Cast.hints]). */
+    val castHints: Map<String, String> = emptyMap(),
     /** The text file chosen by hand for an episode (full path), when it is not the one found by its number. */
     val textChoice: Map<Int, String> = emptyMap(),
 ) {
+    fun hintOf(name: String): String? = (castHints[name] ?: Cast.hints[name])?.takeIf { it.isNotBlank() }
+
     val textFolder: String get() = textDir.ifBlank { if (seriesDir.isBlank()) "" else join(seriesDir, "repliki") }
     val outFolder: String get() = outDir.ifBlank { if (seriesDir.isBlank()) "" else join(seriesDir, "repliki_lain") }
 
@@ -88,8 +96,11 @@ class SettingsStore(context: Context) {
     private val flow = MutableStateFlow(load())
     val state: StateFlow<Settings> = flow
 
-    private fun load(): Settings =
-        prefs.getString(KEY, null)?.let { runCatching { json.decodeFromString(Settings.serializer(), it) }.getOrNull() } ?: Settings()
+    private fun load(): Settings {
+        val s = prefs.getString(KEY, null)?.let { runCatching { json.decodeFromString(Settings.serializer(), it) }.getOrNull() } ?: Settings()
+        // names added to the starting list since this list was saved
+        return if (s.castVersion < Cast.VERSION) s.copy(cast = Cast.merge(s.cast), castVersion = Cast.VERSION) else s
+    }
 
     fun update(f: (Settings) -> Settings) {
         synchronized(this) {
