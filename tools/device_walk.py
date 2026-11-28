@@ -28,7 +28,47 @@ def adb(*args, timeout=60):
         return ""
 
 
+CRASH_LINES = r"Fatal signal|SIGSEGV|SIGABRT|SIGBUS|Abort message|backtrace:|#0[0-9] pc|FATAL EXCEPTION|AndroidRuntime|UnsatisfiedLink|dlopen|has died|Killing .*lainwords|lowmemorykiller|am_kill|am_crash|am_anr"
+died_reported = False
+
+
+def report_death(step):
+    """The app is gone: what the system log says about it, right in the build log."""
+    global died_reported
+    if died_reported:
+        return
+    died_reported = True
+    print(f"::error::Android API {API}: the app is gone at step {step}; the system log says:")
+    log = adb("logcat", "-d", "-v", "threadtime", timeout=120)
+    lines = [l for l in log.splitlines() if re.search(CRASH_LINES, l)]
+    for l in lines[-70:]:
+        print("    " + l[:260])
+
+
 def dump():
+    nodes = raw_dump()
+    for _ in range(6):
+        # a system window "… isn't responding" of another app (the emulator's launcher at a cold boot)
+        anr = next((n for n in nodes if re.search(r"(isn.t responding|не отвечает)$", n["text"])), None)
+        if not anr:
+            return nodes
+        button = next((n for n in nodes if n["text"] in ("Wait", "Close app", "Подождать", "Закрыть приложение")), None)
+        if "Слова" in anr["text"] or "Lain" in anr["text"]:
+            print(f"::warning::Android API {API}: «{anr['text']}» — the app itself was not responding")
+            button = next((n for n in nodes if n["text"] in ("Wait", "Подождать")), button)
+        else:
+            print(f"  (system window «{anr['text']}» closed)")
+            button = next((n for n in nodes if n["text"] in ("Close app", "Закрыть приложение")), button)
+        if button:
+            tap(button)
+        else:
+            adb("shell", "input", "keyevent", "4")
+        time.sleep(3)
+        nodes = raw_dump()
+    return nodes
+
+
+def raw_dump():
     for _ in range(4):
         adb("shell", "rm", "-f", "/sdcard/ui.xml")
         adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", timeout=30)
@@ -77,6 +117,8 @@ def show(step):
     nodes = dump()
     print(f"[{step}] {words(nodes)}")
     shot(step)
+    if not alive():
+        report_death(step)
     return nodes
 
 
@@ -91,6 +133,10 @@ def find(nodes, pattern, last=False):
 def tap(n):
     x1, y1, x2, y2 = n["box"]
     adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+
+
+def alive():
+    return adb("shell", "pidof", PKG).strip() != ""
 
 
 size = re.search(r"(\d+)x(\d+)", adb("shell", "wm", "size"))
@@ -121,8 +167,6 @@ def tap_text(pattern, step, scroll=3, wait=2.0, required=True, last=False):
     return show(step + "-missing")
 
 
-def alive():
-    return adb("shell", "pidof", PKG).strip() != ""
 
 
 def main():
