@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -94,6 +95,7 @@ import app.lainwords.core.Line
 import app.lainwords.core.LineKind
 import app.lainwords.core.Session
 import app.lainwords.core.SubtitleFile
+import app.lainwords.data.Diagnostics
 import app.lainwords.data.ReviewMode
 import app.lainwords.data.Settings
 import app.lainwords.data.Storage
@@ -105,6 +107,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import app.lainwords.data.VideoOutput
 
 /** The episode being watched: the video, the current line, who says it, and every line. */
 @Composable
@@ -142,7 +145,41 @@ private fun ReviewContent(number: Int, initial: Session, video: File?, onBack: (
     val scope = rememberCoroutineScope()
     val toast = rememberToast()
     val c = remember { ReviewController(app, initial, video, scope) }
-    val player = remember { video?.let { runCatching { VideoPlayer(context, app.settings.state.value) }.getOrNull() } }
+    // The video engine: not started again when it closed the app last time (until asked); its
+    // libraries are loaded first by the app, catching the error the engine would close the app on.
+    val closedLastTime = remember { Diagnostics.videoClosedAppLastTime() }
+    var attempt by remember { mutableIntStateOf(if (closedLastTime) -1 else 0) }
+    val start = remember(attempt) {
+        when {
+            video == null || attempt < 0 -> VideoStart(null, null)
+            else -> {
+                val err = Diagnostics.loadVideoLibraries()
+                if (err != null) {
+                    VideoStart(null, err)
+                } else {
+                    Diagnostics.markVideoStarting()
+                    val r = runCatching { VideoPlayer(context, app.settings.state.value) }
+                    VideoStart(r.getOrNull(), r.exceptionOrNull()?.let { "VLC: ${it.javaClass.simpleName}: ${it.message}" })
+                }
+            }
+        }
+    }
+    val player = start.player
+    // what the phone logged about it, to be copied and sent ("" while it is read)
+    var diag by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(start) {
+        if (start.error != null) {
+            Diagnostics.markVideoWorked()
+            diag = ""
+            diag = start.error + "\n\n" + withContext(Dispatchers.IO) { Diagnostics.recentLog() }
+        }
+    }
+    LaunchedEffect(Unit) {
+        if (closedLastTime) {
+            diag = ""
+            diag = withContext(Dispatchers.IO) { Diagnostics.recentLog() }
+        }
+    }
     val title = remember {
         Episodes.titleFrom(initial.lines.map { SubtitleFile.Parsed(it.sourceStartMs, it.tag, it.sourceText) })
     }
@@ -153,6 +190,8 @@ private fun ReviewContent(number: Int, initial: Session, video: File?, onBack: (
             c.flush()
             c.detach()
             player?.release()
+            // the app is still alive when the screen closes: the engine did not close it
+            if (player != null) Diagnostics.markVideoWorked()
         }
     }
     LaunchedEffect(player) { player?.let { c.attach(it) } }
@@ -248,7 +287,11 @@ private fun ReviewContent(number: Int, initial: Session, video: File?, onBack: (
     }
     val videoPart: @Composable (Modifier) -> Unit = { m ->
         Column(m) {
-            VideoArea(c, player, video)
+            VideoArea(
+                c, player, video,
+                start.error?.let { "Видеодвижок не запустился:\n$it" }
+                    ?: "Видео выключено: в прошлый раз видеодвижок закрыл приложение.\nРеплики можно проверять и без него.",
+            )
             SeekRow(c)
             Controls(c, settings)
         }
@@ -294,6 +337,50 @@ private fun ReviewContent(number: Int, initial: Session, video: File?, onBack: (
                 }
             },
             dismissButton = { TextButton(onClick = { c.finished = false }) { Text("Остаться") } },
+        )
+    }
+
+    diag?.let { text ->
+        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(if (start.error != null) "Видеодвижок не запустился" else "В прошлый раз видео закрыло приложение") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Hint("Скопируйте этот текст и пришлите — по нему видно, что случилось. Реплики можно проверять и без видео.")
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(max = 240.dp)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(8.dp))
+                            .verticalScroll(rememberScrollState()).padding(8.dp),
+                    ) {
+                        androidx.compose.foundation.text.selection.SelectionContainer {
+                            Text(text.ifBlank { "Читаю журнал телефона…" }, fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp)
+                        }
+                    }
+                    TextButton(onClick = {
+                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(text))
+                        toast("Скопировано")
+                    }, enabled = text.isNotBlank()) { Text("Скопировать") }
+                    TextButton(onClick = {
+                        app.settings.update { it.copy(simpleVideo = true, videoOutput = VideoOutput.ANDROID, fastDecoding = false, hardwareDecoding = false) }
+                        diag = null
+                        attempt = maxOf(attempt, 0) + 1
+                    }) { Text("Попробовать с простыми настройками видео") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    diag = null
+                    attempt = maxOf(attempt, 0) + 1
+                }) { Text("Попробовать снова") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    diag = null
+                    Diagnostics.markVideoWorked()
+                    attempt = -1
+                }) { Text("Без видео") }
+            },
         )
     }
 
@@ -373,6 +460,9 @@ private fun ReviewContent(number: Int, initial: Session, video: File?, onBack: (
     }
 }
 
+/** The video engine as it was started: the player, or what went wrong. */
+private class VideoStart(val player: VideoPlayer?, val error: String?)
+
 private enum class ReviewDialog { Text, Time, Split, Insert, Delete, NewName, Restart }
 
 /** A name typed by hand joins the group «Добавленные», so its button is there next time. */
@@ -426,7 +516,7 @@ private fun ReviewMenu(
 private fun speedText(s: Float) = (if (s % 1f == 0f) s.toInt().toString() else s.toString().trimEnd('0')) + "×"
 
 @Composable
-private fun VideoArea(c: ReviewController, player: VideoPlayer?, video: File?) {
+private fun VideoArea(c: ReviewController, player: VideoPlayer?, video: File?, noEngine: String) {
     Box(
         Modifier.fillMaxWidth().padding(top = 6.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Color.Black)
             .clickable(enabled = player != null) { c.togglePlay() },
@@ -441,7 +531,7 @@ private fun VideoArea(c: ReviewController, player: VideoPlayer?, video: File?) {
         }
         val message = when {
             video == null -> "Видео этой серии не найдено.\nРеплики можно проверять и без него."
-            player == null -> "Видеодвижок не запустился на этом телефоне"
+            player == null -> noEngine
             c.videoError != null -> c.videoError
             else -> null
         }

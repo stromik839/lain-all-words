@@ -63,6 +63,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import app.lainwords.data.Diagnostics
 
 /** The list of episodes: how far each one has got; one tap opens it. */
 @Composable
@@ -77,6 +78,8 @@ fun EpisodesScreen(nav: Navigator) {
     var chosen by remember { mutableStateOf<Episode?>(null) }
     var access by remember { mutableStateOf(Storage.hasAccess(context)) }
     var exporting by remember { mutableStateOf(false) }
+    var crash by remember { mutableStateOf(Diagnostics.lastCrash()) }
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         access = Storage.hasAccess(context)
@@ -124,6 +127,30 @@ fun EpisodesScreen(nav: Navigator) {
                             }
                         },
                     )
+                }
+                crash?.let { text ->
+                    item(key = "crash") {
+                        Card(
+                            Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                        ) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("В прошлый раз приложение упало", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text("Скопируйте и пришлите этот текст:", style = MaterialTheme.typography.bodySmall)
+                                Text(text.take(1200), style = MaterialTheme.typography.labelSmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, maxLines = 14)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(onClick = {
+                                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(text))
+                                        toast("Скопировано")
+                                    }) { Text("Скопировать") }
+                                    TextButton(onClick = {
+                                        Diagnostics.clearLastCrash()
+                                        crash = null
+                                    }) { Text("Скрыть") }
+                                }
+                            }
+                        }
+                    }
                 }
                 items(list, key = { it.number }) { e ->
                     EpisodeCard(e) { chosen = e }

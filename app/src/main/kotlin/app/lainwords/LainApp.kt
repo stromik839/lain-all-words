@@ -13,6 +13,7 @@ class LainApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        app.lainwords.data.Diagnostics.install(this)
         settings = SettingsStore(this)
         library = Library(this)
     }

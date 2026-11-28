@@ -19,6 +19,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import app.lainwords.data.Diagnostics
 
 /**
  * The work on one episode while it is watched: the lines, the line being looked at, the video and
@@ -54,6 +55,7 @@ class ReviewController(
     private var player: VideoPlayer? = null
     /** How long the video has played so far (to notice a picture that never came). */
     private var playedMs = 0L
+    private var workedMarked = false
     private var lastTickPos = -1L
     /** In "по одной": the video stops here. */
     private var playUntil: Long? = null
@@ -105,6 +107,11 @@ class ReviewController(
         // playing for a while without a picture: say so (the sound alone is not what was asked for)
         if (lastTickPos >= 0 && pos > lastTickPos) playedMs += minOf(pos - lastTickPos, 500)
         lastTickPos = pos
+        // the video engine has played for a while: it does not close the app on this phone
+        if (playedMs > 2000 && !workedMarked) {
+            workedMarked = true
+            Diagnostics.markVideoWorked()
+        }
         if (playedMs > 4000 && p.voutCount == 0 && !settings.audioOnly && videoError == null) {
             videoError = "Картинка не выводится, звук идёт. Попробуйте Настройки → Видео → «Вывод видео» и откройте серию заново."
         }

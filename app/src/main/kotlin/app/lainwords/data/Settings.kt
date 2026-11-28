@@ -63,6 +63,8 @@ data class Settings(
     val fastDecoding: Boolean = true,
     val hardwareDecoding: Boolean = true,
     val videoOutput: VideoOutput = VideoOutput.GL,
+    /** The video engine with no extra options at all (when it closed the app with them). */
+    val simpleVideo: Boolean = false,
     /** Only the sound, no picture (the weakest phones). */
     val audioOnly: Boolean = false,
     val theme: ThemeMode = ThemeMode.DARK,

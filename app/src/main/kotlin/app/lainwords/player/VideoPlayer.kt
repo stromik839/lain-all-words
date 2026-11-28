@@ -52,19 +52,17 @@ class VideoPlayer(context: Context, settings: Settings) {
     private var layout: VLCVideoLayout? = null
 
     init {
-        val options = arrayListOf(
-            "--no-sub-autodetect-file",
-            "--audio-time-stretch",
-            "--no-stats",
-            "--file-caching=600",
-        )
-        // 10-bit video (hi10p) is drawn by OpenGL: the plain Android output could not take it
-        // ("Failed to adapt decoder format to display") and only the sound played
-        options += when (settings.videoOutput) {
-            VideoOutput.GL -> "--vout=gles2,android_display"
-            VideoOutput.ANDROID -> "--vout=android_display,gles2"
+        val options = arrayListOf("--no-sub-autodetect-file")
+        if (!settings.simpleVideo) {
+            options += listOf("--audio-time-stretch", "--no-stats", "--file-caching=600")
+            // 10-bit video (hi10p) is drawn by OpenGL: the plain Android output could not take it
+            // ("Failed to adapt decoder format to display") and only the sound played
+            options += when (settings.videoOutput) {
+                VideoOutput.GL -> "--vout=gles2,android_display"
+                VideoOutput.ANDROID -> "--vout=android_display,gles2"
+            }
         }
-        if (settings.fastDecoding) {
+        if (settings.fastDecoding && !settings.simpleVideo) {
             options += "--avcodec-skiploopfilter=4"
             options += "--avcodec-fast"
         }

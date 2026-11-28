@@ -96,6 +96,9 @@ fun SettingsScreen(nav: Navigator) {
                 }
                 Text("Вывод видео", style = MaterialTheme.typography.bodyLarge)
                 for (o in VideoOutput.entries) RadioRow(o.title, s.videoOutput, o, o.hint) { v -> store.update { it.copy(videoOutput = v) } }
+                SwitchRow("Простые настройки видео", s.simpleVideo, "Видеодвижок без дополнительных параметров — если с ними он закрывал приложение") { v ->
+                    store.update { it.copy(simpleVideo = v) }
+                }
                 SwitchRow("Только звук", s.audioOnly, "Для самых слабых телефонов: без картинки") { v -> store.update { it.copy(audioOnly = v) } }
                 SwitchRow("Субтитры из видеофайла", s.videoSubtitles) { v -> store.update { it.copy(videoSubtitles = v) } }
                 Hint("Изменения видео применятся, когда серия откроется в следующий раз.")
