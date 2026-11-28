@@ -255,6 +255,12 @@ class SessionTest {
     }
 
     @Test
+    fun pictureQueries() {
+        assertEquals("My Show Мика", Cast.pictureQuery("Мика", "/storage/ABCD-1234/My_Show"))
+        assertEquals("Мика", Cast.pictureQuery("Мика", ""))
+    }
+
+    @Test
     fun lainVariants() {
         assertTrue(Cast.isLain("Лэйн"))
         assertTrue(Cast.isLain("Злая Лэйн"))

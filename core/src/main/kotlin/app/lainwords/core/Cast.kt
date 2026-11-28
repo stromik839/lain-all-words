@@ -63,6 +63,15 @@ object Cast {
         SIGN to "текст на экране",
     )
 
+    /**
+     * What to search for to see what [name] looks like: the name and the title of the series,
+     * taken from the name of the person's folder with the episodes ([show]).
+     */
+    fun pictureQuery(name: String, show: String): String {
+        val title = show.substringAfterLast('/').replace('_', ' ').replace('.', ' ').trim()
+        return listOf(title, name).filter { it.isNotBlank() }.joinToString(" ")
+    }
+
     /** Every version of Lain counts as Lain when her lines are gathered. */
     fun isLain(speaker: String?): Boolean =
         speaker != null && speaker.trim().let { it.startsWith(LAIN) || it.endsWith(LAIN) || it.contains("$LAIN ") }

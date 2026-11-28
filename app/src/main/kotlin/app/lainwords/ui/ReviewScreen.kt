@@ -201,6 +201,12 @@ private fun ReviewContent(number: Int, initial: Session, video: File?, onBack: (
     }
     val castActions = remember {
         CastActions(
+            lookUp = { name ->
+                c.pause()
+                val url = "https://www.google.com/search?tbm=isch&q=" + java.net.URLEncoder.encode(Cast.pictureQuery(name, app.settings.state.value.seriesDir), "UTF-8")
+                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                runCatching { context.startActivity(intent) }.onFailure { toast("Не открылся браузер") }
+            },
             fromFrame = { name ->
                 val frame = c.snapshot()
                 if (frame == null) toast("Кадра нет: видео сейчас не показывает картинку") else cropFor = name to frame
@@ -609,6 +615,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.BottomTabs(
 
 /** What a long press on a name offers: a photo from the frame or the gallery, the hint under the name. */
 class CastActions(
+    val lookUp: (String) -> Unit,
     val fromFrame: (String) -> Unit,
     val fromGallery: (String) -> Unit,
     val removePhoto: (String) -> Unit,
@@ -638,7 +645,7 @@ private fun CastPanel(settings: Settings, selected: String?, onPick: (String) ->
         FlowRow {
             NameButton("＋ Кто-то другой…", null, false, big = false, color = scheme.outline, actions = null, onClick = onNewName)
         }
-        Hint("Долгое нажатие на имя — фото персонажа из кадра и подсказка, кто это.")
+        Hint("Не помните, как выглядит персонаж? Долгое нажатие на имя → «Как выглядит» — откроются его картинки в интернете. Понравившуюся можно поставить на кнопку.")
         Spacer(Modifier.height(12.dp))
     }
 }
@@ -694,9 +701,10 @@ private fun NameButton(
         }
         if (actions != null) {
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("Фото из кадра") }, onClick = { menu = false; actions.fromFrame(name) })
-                DropdownMenuItem(text = { Text("Фото из галереи…") }, onClick = { menu = false; actions.fromGallery(name) })
-                if (photo != null) DropdownMenuItem(text = { Text("Убрать фото") }, onClick = { menu = false; actions.removePhoto(name) })
+                DropdownMenuItem(text = { Text("Как выглядит — картинки в интернете") }, onClick = { menu = false; actions.lookUp(name) })
+                DropdownMenuItem(text = { Text("Поставить картинку из галереи…") }, onClick = { menu = false; actions.fromGallery(name) })
+                DropdownMenuItem(text = { Text("Картинка из кадра серии") }, onClick = { menu = false; actions.fromFrame(name) })
+                if (photo != null) DropdownMenuItem(text = { Text("Убрать картинку") }, onClick = { menu = false; actions.removePhoto(name) })
                 DropdownMenuItem(text = { Text("Подсказка, кто это…") }, onClick = { menu = false; actions.editHint(name) })
             }
         }
