@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""
+Walks through the app on an emulator: the first start, the list of episodes, the test episode,
+the video, choosing who speaks, and the corrected text written to the output folder.
+
+After every step the words on the screen are printed and a screenshot is kept.
+A step that cannot be done fails the check. Usage: device_walk.py <api>
+"""
+import html
+import os
+import re
+import subprocess
+import sys
+import time
+
+PKG = "app.lainwords"
+API = sys.argv[1] if len(sys.argv) > 1 else "?"
+OUT = f"device-report/api-{API}"
+os.makedirs(OUT, exist_ok=True)
+problems = []
+shot_n = 0
+
+
+def adb(*args, timeout=60):
+    try:
+        return subprocess.run(["adb", *args], capture_output=True, text=True, timeout=timeout).stdout
+    except subprocess.TimeoutExpired:
+        return ""
+
+
+def dump():
+    for _ in range(4):
+        adb("shell", "rm", "-f", "/sdcard/ui.xml")
+        adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", timeout=30)
+        xml = adb("shell", "cat", "/sdcard/ui.xml")
+        if "<hierarchy" in xml:
+            nodes = []
+            for m in re.finditer(r"<node ([^>]*?)/?>", xml):
+                a = dict(re.findall(r'([\w-]+)="([^"]*)"', m.group(1)))
+                b = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", a.get("bounds", ""))
+                if not b:
+                    continue
+                x1, y1, x2, y2 = map(int, b.groups())
+                if x2 <= x1 or y2 <= y1:
+                    continue
+                nodes.append({
+                    "text": html.unescape(a.get("text", "")).strip(),
+                    "desc": html.unescape(a.get("content-desc", "")).strip(),
+                    "box": (x1, y1, x2, y2),
+                })
+            return nodes
+        time.sleep(2)
+    return []
+
+
+def words(nodes):
+    seen = []
+    for n in nodes:
+        for v in (n["text"], n["desc"]):
+            if v and v not in seen:
+                seen.append(v)
+    return " | ".join(seen)[:1500] or "(nothing readable)"
+
+
+def shot(name):
+    global shot_n
+    shot_n += 1
+    path = f"{OUT}/{shot_n:02d}-{name}.png"
+    with open(path, "wb") as f:
+        try:
+            f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=30).stdout)
+        except subprocess.TimeoutExpired:
+            pass
+
+
+def show(step):
+    nodes = dump()
+    print(f"[{step}] {words(nodes)}")
+    shot(step)
+    return nodes
+
+
+def find(nodes, pattern):
+    rx = re.compile(pattern)
+    for n in nodes:
+        if rx.search(n["text"]) or rx.search(n["desc"]):
+            return n
+    return None
+
+
+def tap(n):
+    x1, y1, x2, y2 = n["box"]
+    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+
+
+size = re.search(r"(\d+)x(\d+)", adb("shell", "wm", "size"))
+W, H = (int(size.group(1)), int(size.group(2))) if size else (1080, 2400)
+
+
+def scroll_down():
+    adb("shell", "input", "swipe", str(W // 2), str(H * 3 // 4), str(W // 2), str(H // 4), "400")
+    time.sleep(1.2)
+
+
+def tap_text(pattern, step, scroll=3, wait=2.0, required=True):
+    """Taps the element whose words match; scrolls down to find it. Returns the screen after."""
+    for _ in range(scroll + 1):
+        nodes = dump()
+        n = find(nodes, pattern)
+        if n:
+            tap(n)
+            time.sleep(wait)
+            return show(step)
+        scroll_down()
+    msg = f"«{pattern}» not found for step {step}"
+    if required:
+        problems.append(msg)
+        print(f"::error::Android API {API}: {msg}")
+    else:
+        print(f"  ({msg})")
+    return show(step + "-missing")
+
+
+def alive():
+    return adb("shell", "pidof", PKG).strip() != ""
+
+
+def main():
+    adb("shell", "am", "start", "-n", f"{PKG}/.MainActivity")
+    time.sleep(6)
+    nodes = show("first-start")
+    if not find(nodes, "Подготовка к работе|Слова Лэйн"):
+        problems.append("the first screen did not show")
+
+    # Android 10 and older: the permission is asked for by the app (granted by install -g already)
+    tap_text(r"^Найти сам$", "find-folders", wait=6)
+    nodes = show("folders-found")
+    if not find(nodes, r"/Lain"):
+        problems.append("the test folder was not found by «Найти сам»")
+    tap_text(r"^Готово — к сериям$", "to-episodes", scroll=4, wait=5)
+
+    nodes = show("episodes")
+    tap_text(r"ТЕСТ|Серия 01|Уровень 01", "episode-dialog", wait=3)
+    tap_text(r"^(Начать|Продолжить)$", "review-open", wait=10)
+
+    nodes = show("review")
+    if not find(nodes, "Кто говорит"):
+        problems.append("the review screen did not open")
+    if find(nodes, "не запустился|не открылось|не смог"):
+        problems.append("the video did not open: " + words(nodes)[:300])
+
+    # play the current line and look at the picture
+    n = find(nodes, r"^Играть$")
+    if n:
+        tap(n)
+        time.sleep(6)
+        show("playing")
+    else:
+        problems.append("no play button")
+
+    # the first line (a sign): confirmed as it is
+    tap_text(r"^✓ Верно, дальше$", "confirm", wait=4)
+    # the next lines: Lain says them
+    for i in range(3):
+        tap_text(r"^Лэйн$", f"pick-lain-{i + 1}", wait=4)
+    nodes = show("after-picks")
+    m = re.search(r"Проверено (\d+) из (\d+)", words(nodes))
+    if not m or int(m.group(1)) < 2:
+        problems.append("lines were not marked as reviewed: " + (m.group(0) if m else "no counter"))
+
+    tap_text(r"^Все реплики$", "all-lines", wait=3)
+    tap_text(r"^Кто говорит$", "cast-again", wait=2, required=False)
+
+    # leaving the episode writes the corrected text
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(4)
+    show("back-to-episodes")
+    text = adb("shell", "cat", "/sdcard/Lain/repliki_lain/SEL_01.txt")
+    print("--- corrected text written by the app ---")
+    print(text.strip()[:1500] or "(none)")
+    if "Лэйн:" not in text:
+        problems.append("the corrected text with «Лэйн:» was not written to /sdcard/Lain/repliki_lain/SEL_01.txt")
+    progress = adb("shell", "ls", "/sdcard/Lain/repliki_lain/progress")
+    if "SEL_01.json" not in progress:
+        problems.append("the progress file was not written")
+
+    # the settings screen opens
+    nodes = dump()
+    n = find(nodes, r"^Настройки$")
+    if n:
+        tap(n)
+        time.sleep(3)
+        show("settings")
+        scroll_down()
+        scroll_down()
+        show("settings-2")
+        adb("shell", "input", "keyevent", "4")
+        time.sleep(2)
+
+    if not alive():
+        problems.append("the app is not running at the end")
+
+    if problems:
+        for p in problems:
+            print(f"::error::Android API {API}: {p}")
+        return 1
+    print(f"Android API {API}: the walk went through")
+    return 0
+
+
+sys.exit(main())
