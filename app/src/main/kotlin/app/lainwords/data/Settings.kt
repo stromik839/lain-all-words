@@ -25,6 +25,13 @@ enum class Accent(val title: String, val argb: Long) {
     VIOLET("Фиолетовый", 0xFF8E24AA),
 }
 
+/** How VLC draws the picture. */
+@Serializable
+enum class VideoOutput(val title: String, val hint: String) {
+    GL("OpenGL", "Подходит для 10-битного видео (hi10p) — по умолчанию"),
+    ANDROID("Android", "Если с OpenGL картинки нет или она с артефактами"),
+}
+
 /** How the video goes from line to line. */
 @Serializable
 enum class ReviewMode(val title: String, val hint: String) {
@@ -55,6 +62,7 @@ data class Settings(
     /** Lighter decoding (a little less sharp): heavy 10-bit video plays smoothly on more phones. */
     val fastDecoding: Boolean = true,
     val hardwareDecoding: Boolean = true,
+    val videoOutput: VideoOutput = VideoOutput.GL,
     /** Only the sound, no picture (the weakest phones). */
     val audioOnly: Boolean = false,
     val theme: ThemeMode = ThemeMode.DARK,

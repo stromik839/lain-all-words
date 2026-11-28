@@ -39,6 +39,9 @@ fi
 if grep -q "ANR in $PKG" "$OUT/logcat.txt"; then
   echo "::warning::Android API $API: the app was not responding for a while (emulator)"
 fi
+if grep -q "video output creation failed" "$OUT/logcat.txt"; then
+  echo "::warning::Android API $API: VLC could not make a video output (the picture), only the sound played"
+fi
 echo "  what VLC said:"
 grep -iE "VLC|libvlc|avcodec" "$OUT/logcat.txt" | tail -n 25 | cut -c1-220 | sed 's/^/    /'
 exit $failed

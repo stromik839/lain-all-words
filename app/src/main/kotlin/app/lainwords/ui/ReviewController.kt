@@ -52,6 +52,9 @@ class ReviewController(
     var finished by mutableStateOf(false)
 
     private var player: VideoPlayer? = null
+    /** How long the video has played so far (to notice a picture that never came). */
+    private var playedMs = 0L
+    private var lastTickPos = -1L
     /** In "по одной": the video stops here. */
     private var playUntil: Long? = null
     private var saveJob: Job? = null
@@ -95,7 +98,16 @@ class ReviewController(
         playing = p.isPlaying
         if (p.lengthMs > 0) lengthMs = p.lengthMs
         videoError = p.error ?: videoError
-        if (!playing) return
+        if (!playing) {
+            lastTickPos = -1L
+            return
+        }
+        // playing for a while without a picture: say so (the sound alone is not what was asked for)
+        if (lastTickPos >= 0 && pos > lastTickPos) playedMs += minOf(pos - lastTickPos, 500)
+        lastTickPos = pos
+        if (playedMs > 4000 && p.voutCount == 0 && !settings.audioOnly && videoError == null) {
+            videoError = "Картинка не выводится, звук идёт. Попробуйте Настройки → Видео → «Вывод видео» и откройте серию заново."
+        }
         val s = settings
         when (s.mode) {
             ReviewMode.LINE -> {

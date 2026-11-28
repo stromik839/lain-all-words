@@ -153,8 +153,10 @@ def main():
     n = find(nodes, r"^Играть$")
     if n:
         tap(n)
-        time.sleep(6)
-        show("playing")
+        time.sleep(7)
+        nodes = show("playing")
+        if find(nodes, "Картинка не выводится"):
+            print(f"::warning::Android API {API}: the video played without a picture on this emulator")
     else:
         problems.append("no play button")
 

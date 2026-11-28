@@ -44,6 +44,7 @@ import app.lainwords.core.CastGroup
 import app.lainwords.data.Accent
 import app.lainwords.data.ReviewMode
 import app.lainwords.data.ThemeMode
+import app.lainwords.data.VideoOutput
 
 private fun seconds(v: Float) = "%.1f".format(v).replace('.', ',') + " с"
 
@@ -91,6 +92,8 @@ fun SettingsScreen(nav: Navigator) {
                 SwitchRow("Аппаратное декодирование", s.hardwareDecoding, "Если видео идёт с артефактами — выключите") { v ->
                     store.update { it.copy(hardwareDecoding = v) }
                 }
+                Text("Вывод видео", style = MaterialTheme.typography.bodyLarge)
+                for (o in VideoOutput.entries) RadioRow(o.title, s.videoOutput, o, o.hint) { v -> store.update { it.copy(videoOutput = v) } }
                 SwitchRow("Только звук", s.audioOnly, "Для самых слабых телефонов: без картинки") { v -> store.update { it.copy(audioOnly = v) } }
                 SwitchRow("Субтитры из видеофайла", s.videoSubtitles) { v -> store.update { it.copy(videoSubtitles = v) } }
                 Hint("Изменения видео применятся, когда серия откроется в следующий раз.")

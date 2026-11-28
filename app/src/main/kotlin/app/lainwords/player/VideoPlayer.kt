@@ -7,6 +7,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.View
 import app.lainwords.data.Settings
+import app.lainwords.data.VideoOutput
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
@@ -31,6 +32,9 @@ class VideoPlayer(context: Context, settings: Settings) {
         private set
     var ended: Boolean = false
         private set
+    /** How many video outputs VLC has made: 0 while playing means the sound plays without a picture. */
+    var voutCount: Int = 0
+        private set
 
     private var started = false
     private var pendingSeek: Long? = null
@@ -51,6 +55,12 @@ class VideoPlayer(context: Context, settings: Settings) {
             "--no-stats",
             "--file-caching=600",
         )
+        // 10-bit video (hi10p) is drawn by OpenGL: the plain Android output could not take it
+        // ("Failed to adapt decoder format to display") and only the sound played
+        options += when (settings.videoOutput) {
+            VideoOutput.GL -> "--vout=gles2,android_display"
+            VideoOutput.ANDROID -> "--vout=android_display,gles2"
+        }
         if (settings.fastDecoding) {
             options += "--avcodec-skiploopfilter=4"
             options += "--avcodec-fast"
@@ -63,6 +73,7 @@ class VideoPlayer(context: Context, settings: Settings) {
                 MediaPlayer.Event.LengthChanged -> lengthMs = maxOf(lengthMs, player.length)
                 MediaPlayer.Event.EndReached -> ended = true
                 MediaPlayer.Event.EncounteredError -> error = "VLC не смог открыть видео"
+                MediaPlayer.Event.Vout -> voutCount = e.voutCount
                 else -> Unit
             }
         }

@@ -73,8 +73,10 @@ android {
         compose = true
     }
     packaging {
-        // the video engine's libraries are stored compressed: the APK is half the size
-        jniLibs { useLegacyPackaging = true }
+        // The video engine's libraries are stored uncompressed and used straight from the APK:
+        // some phones (Xiaomi) failed to unpack them at install ("Failed to extract native
+        // libraries", shown as "not enough space"). The APK is larger, the install has no unpacking.
+        jniLibs { useLegacyPackaging = false }
         resources {
             excludes += setOf(
                 "/META-INF/{AL2.0,LGPL2.1}",
