@@ -80,12 +80,12 @@ def show(step):
     return nodes
 
 
-def find(nodes, pattern):
+def find(nodes, pattern, last=False):
     rx = re.compile(pattern)
-    for n in nodes:
-        if rx.search(n["text"]) or rx.search(n["desc"]):
-            return n
-    return None
+    found = [n for n in nodes if rx.search(n["text"]) or rx.search(n["desc"])]
+    if not found:
+        return None
+    return found[-1] if last else found[0]
 
 
 def tap(n):
@@ -102,11 +102,11 @@ def scroll_down():
     time.sleep(1.2)
 
 
-def tap_text(pattern, step, scroll=3, wait=2.0, required=True):
-    """Taps the element whose words match; scrolls down to find it. Returns the screen after."""
+def tap_text(pattern, step, scroll=3, wait=2.0, required=True, last=False):
+    """Taps the element whose words match (the last one with [last]); scrolls down to find it."""
     for _ in range(scroll + 1):
         nodes = dump()
-        n = find(nodes, pattern)
+        n = find(nodes, pattern, last)
         if n:
             tap(n)
             time.sleep(wait)
@@ -162,7 +162,8 @@ def main():
     tap_text(r"^✓ Верно, дальше$", "confirm", wait=4)
     # the next lines: Lain says them
     for i in range(3):
-        tap_text(r"^Лэйн$", f"pick-lain-{i + 1}", wait=4)
+        # the group's title says "Лэйн" too: the button is the last one
+        tap_text(r"^Лэйн$", f"pick-lain-{i + 1}", wait=4, last=True)
     nodes = show("after-picks")
     m = re.search(r"Проверено (\d+) из (\d+)", words(nodes))
     if not m or int(m.group(1)) < 2:
