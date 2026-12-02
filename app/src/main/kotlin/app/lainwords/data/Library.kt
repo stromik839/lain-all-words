@@ -95,12 +95,36 @@ class Library(private val context: Context) {
     /** Saves the work and writes the corrected text. Returns the folder written to, or null on failure. */
     fun save(settings: Settings, session: Session): File? {
         runCatching { Storage.writeAtomically(privateFile(session.sourceName), Session.toJson(session)) }
+        runCatching { backup(session) }
         return runCatching {
             val out = outDir(settings)
             Storage.writeAtomically(progressFile(out, session.sourceName), Session.toJson(session))
             Storage.writeAtomically(File(out, session.sourceName), SubtitleFile.write(session.lines))
             out
         }.getOrNull()
+    }
+
+    /**
+     * A copy of the work every 2 minutes at most, the last 40 kept (files/history/SEL_07/…): if
+     * work ever goes missing, an earlier state can be taken back.
+     */
+    private fun backup(session: Session) {
+        val dir = File(File(context.filesDir, "history"), session.sourceName.substringBeforeLast('.'))
+        dir.mkdirs()
+        val files = dir.listFiles()?.sortedBy { it.name } ?: emptyList()
+        val now = System.currentTimeMillis()
+        if (files.lastOrNull()?.let { now - it.lastModified() < 120_000 } == true) return
+        File(dir, "$now.json").writeText(Session.toJson(session))
+        files.dropLast(39).forEach { it.delete() }
+    }
+
+    /** One line per change into files/journal.txt (kept short): what happened, to find lost work. */
+    fun journal(sourceName: String, what: String) {
+        runCatching {
+            val f = File(context.filesDir, "journal.txt")
+            if (f.length() > 2_000_000) f.writeText(f.readLines().takeLast(5000).joinToString("\n", postfix = "\n"))
+            f.appendText("${java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date())} $sourceName $what\n")
+        }
     }
 
     /** Every episode worked on, exported together: three files in `dataset/`. */

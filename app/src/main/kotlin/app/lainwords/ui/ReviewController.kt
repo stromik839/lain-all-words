@@ -261,6 +261,7 @@ class ReviewController(
     }
 
     private fun edit(f: (Session) -> Session) {
+        app.library.journal(session.sourceName, "edit cursor=${session.cursorId}")
         val before = session
         val after = f(before)
         if (after == before) return
@@ -272,6 +273,7 @@ class ReviewController(
     }
 
     fun undo() {
+        app.library.journal(session.sourceName, "undo")
         val prev = undoStack.removeLastOrNull() ?: return
         canUndo = undoStack.isNotEmpty()
         session = prev.copy(updatedAt = System.currentTimeMillis())
@@ -283,6 +285,13 @@ class ReviewController(
         val c = current ?: return
         edit { it.assign(c.id, name) }
         if (settings.advanceOnPick) next()
+    }
+
+    /** Nobody can tell who says it: marked so (left out of the data), on to the next one. */
+    fun unknown() {
+        val c = current ?: return
+        edit { it.assign(c.id, UNKNOWN) }
+        next()
     }
 
     /** The line is right as it is: marked as looked at, on to the next one. */
@@ -369,7 +378,6 @@ class ReviewController(
     private fun scheduleSave() {
         saveJob?.cancel()
         saveJob = scope.launch {
-            delay(500)
             val s = session
             val st = settings
             val out = withContext(Dispatchers.IO) { app.library.save(st, s) }
@@ -383,5 +391,9 @@ class ReviewController(
         val s = session
         val st = settings
         Thread { app.library.save(st, s) }.start()
+    }
+
+    companion object {
+        const val UNKNOWN = "Неизвестно"
     }
 }

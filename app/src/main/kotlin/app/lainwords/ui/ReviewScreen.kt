@@ -676,6 +676,8 @@ private fun LineCard(c: ReviewController, cur: Line?, index: Int, total: Int, on
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 AssistChip(onClick = { c.confirm() }, label = { Text("✓ Верно, дальше") })
+                AssistChip(onClick = { c.unknown() }, label = { Text("Не знаю") })
+                AssistChip(onClick = { c.toUnreviewed() }, label = { Text("К непроверенным") })
                 AssistChip(onClick = { c.startHere() }, label = { Text("Начало здесь") })
                 AssistChip(onClick = { c.nudge(-500) }, label = { Text("−0,5 с") })
                 AssistChip(onClick = { c.nudge(500) }, label = { Text("+0,5 с") })
