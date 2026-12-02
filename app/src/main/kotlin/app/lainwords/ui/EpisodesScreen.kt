@@ -80,6 +80,9 @@ fun EpisodesScreen(nav: Navigator) {
     var exporting by remember { mutableStateOf(false) }
     var crash by remember { mutableStateOf(Diagnostics.lastCrash()) }
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    // Claude's marking: go through only the doubtful lines, or the ones checked on frames
+    var claude by remember { mutableStateOf<app.lainwords.core.ClaudeFocus?>(null) }
+    val claudeLabels = remember { ClaudeAssets.labels(context) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         access = Storage.hasAccess(context)
@@ -128,6 +131,9 @@ fun EpisodesScreen(nav: Navigator) {
                         },
                     )
                 }
+                item(key = "claude") {
+                    ClaudeModeCard(claude, claudeLabels) { claude = it }
+                }
                 crash?.let { text ->
                     item(key = "crash") {
                         Card(
@@ -153,7 +159,12 @@ fun EpisodesScreen(nav: Navigator) {
                     }
                 }
                 items(list, key = { it.number }) { e ->
-                    EpisodeCard(e) { chosen = e }
+                    val f = claude
+                    val extra = f?.let { "${it.title}: ${app.lainwords.core.ClaudeLabels.count(claudeLabels, e.number, it)}" }
+                    EpisodeCard(e, extra) {
+                        val t = e.text
+                        if (f != null && t != null) nav.open(Screen.Review(e.number, t.absolutePath, f)) else chosen = e
+                    }
                 }
                 item(key = "where") {
                     Hint("Исправленные реплики: ${settings.outFolder}", Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(4.dp).navigationBarsPadding())
@@ -206,7 +217,7 @@ private fun Summary(list: List<Episode>, exporting: Boolean, onExport: () -> Uni
 }
 
 @Composable
-private fun EpisodeCard(e: Episode, onClick: () -> Unit) {
+private fun EpisodeCard(e: Episode, extra: String? = null, onClick: () -> Unit) {
     val finished = e.total > 0 && e.done >= e.total
     Card(
         Modifier.widthIn(max = 720.dp).fillMaxWidth().clickable(onClick = onClick),
@@ -249,6 +260,7 @@ private fun EpisodeCard(e: Episode, onClick: () -> Unit) {
                     MiniStatus(Icons.Filled.Description, e.text?.name ?: "нет текста", e.text != null)
                     if (e.total > 0) Hint("${e.done}/${e.total}" + if (e.lain > 0) " · Лэйн ${e.lain}" else "")
                 }
+                extra?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary) }
             }
         }
     }
@@ -302,4 +314,45 @@ private fun EpisodeDialog(e: Episode, onDismiss: () -> Unit, onOpen: (File) -> U
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
     )
+}
+
+/** Which lines to go through: all of them, or only those Claude marked as doubtful / checked on frames. */
+@Composable
+private fun ClaudeModeCard(
+    current: app.lainwords.core.ClaudeFocus?,
+    labels: List<app.lainwords.core.ClaudeLabel>,
+    onChange: (app.lainwords.core.ClaudeFocus?) -> Unit,
+) {
+    Card(
+        Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Разметка Claude", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            if (labels.isEmpty()) {
+                Hint("Разметка не найдена в приложении.")
+                return@Column
+            }
+            val options = listOf<app.lainwords.core.ClaudeFocus?>(null) + app.lainwords.core.ClaudeFocus.entries
+            androidx.compose.material3.SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                options.forEachIndexed { i, f ->
+                    androidx.compose.material3.SegmentedButton(
+                        selected = current == f,
+                        onClick = { onChange(f) },
+                        shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(i, options.size),
+                    ) {
+                        val n = f?.let { x -> labels.count { it.matches(x) } }
+                        Text(if (f == null) "Все" else "${f.title} $n", maxLines = 1)
+                    }
+                }
+            }
+            Hint(
+                when (current) {
+                    null -> "Обычный режим: все реплики серии."
+                    else -> current.hint + ". Нажмите на серию: откроются только эти реплики, догадка Claude уже подписана — «Верно, дальше» примет её, кнопка с именем поправит."
+                },
+            )
+        }
+    }
 }

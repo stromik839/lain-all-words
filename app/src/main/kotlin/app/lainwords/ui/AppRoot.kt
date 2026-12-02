@@ -13,7 +13,7 @@ import app.lainwords.LainApp
 sealed interface Screen {
     data object Setup : Screen
     data object Episodes : Screen
-    data class Review(val number: Int, val textPath: String) : Screen
+    data class Review(val number: Int, val textPath: String, val focus: app.lainwords.core.ClaudeFocus? = null) : Screen
     data object Settings : Screen
     data object Cast : Screen
 }
@@ -53,7 +53,7 @@ fun AppRoot() {
             onBack = if (nav.stack.size > 1) ({ nav.back() }) else null,
         )
         Screen.Episodes -> EpisodesScreen(nav)
-        is Screen.Review -> ReviewScreen(s.number, s.textPath, onBack = { nav.back() })
+        is Screen.Review -> ReviewScreen(s.number, s.textPath, s.focus, onBack = { nav.back() })
         Screen.Settings -> SettingsScreen(nav)
         Screen.Cast -> CastScreen(onBack = { nav.back() })
     }

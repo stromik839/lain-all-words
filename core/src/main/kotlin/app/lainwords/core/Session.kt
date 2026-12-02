@@ -31,6 +31,9 @@ data class Session(
 
     fun markReviewed(id: Int, reviewed: Boolean = true): Session = change(id) { it.copy(reviewed = reviewed) }
 
+    /** Claude's guess for the line (shown as a hint; [Line.speaker] stays as it is). */
+    fun suggest(id: Int, name: String?): Session = change(id) { it.copy(suggested = name) }
+
     fun setText(id: Int, text: String): Session = change(id) { it.copy(text = text.replace('\n', ' ').trim()) }
 
     /** A new start time; the lines stay in the order of their times. */
@@ -113,7 +116,7 @@ data class Session(
 }
 
 /** What the episode's lines look like from the review screen: which are looked at, which are left out. */
-class Review(val session: Session, val skipSongs: Boolean, val skipSigns: Boolean) {
+class Review(val session: Session, val skipSongs: Boolean, val skipSigns: Boolean, val focus: Set<Int>? = null) {
     fun kind(line: Line): LineKind = Kinds.of(line)
 
     /** Whether the line is gone through while watching (songs and perhaps signs are left out). */
@@ -123,7 +126,7 @@ class Review(val session: Session, val skipSongs: Boolean, val skipSigns: Boolea
         LineKind.SPEECH -> true
     }
 
-    val lines: List<Line> = session.lines.filter(::visible)
+    val lines: List<Line> = session.lines.filter { (focus == null || it.id in focus) && (focus != null || visible(it)) }
     val done: Int = lines.count { it.reviewed }
     val total: Int = lines.size
     val lainLines: Int = session.lines.count { Cast.isLain(it.speaker) }

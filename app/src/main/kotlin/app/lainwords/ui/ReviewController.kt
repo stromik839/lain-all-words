@@ -31,6 +31,8 @@ class ReviewController(
     initial: Session,
     val video: File?,
     private val scope: CoroutineScope,
+    /** Only these lines are gone through (Claude's marking), or all when null. */
+    private val focus: Set<Int>? = null,
 ) {
     var session by mutableStateOf(initial)
         private set
@@ -64,7 +66,7 @@ class ReviewController(
     private val settings: Settings get() = app.settings.state.value
     private val rules get() = settings.rules
 
-    fun review(s: Settings = settings): Review = Review(session, s.skipSongs, s.skipSigns)
+    fun review(s: Settings = settings): Review = Review(session, s.skipSongs, s.skipSigns, focus)
     private fun lines(): List<Line> = review().lines
     val current: Line? get() = session.line(session.cursorId)
 
@@ -286,7 +288,8 @@ class ReviewController(
     /** The line is right as it is: marked as looked at, on to the next one. */
     fun confirm() {
         val c = current ?: return
-        edit { it.markReviewed(c.id) }
+        val hint = c.suggested
+        edit { if (hint != null && (c.speaker == null || (focus != null && !c.reviewed))) it.assign(c.id, hint) else it.markReviewed(c.id) }
         next()
     }
 

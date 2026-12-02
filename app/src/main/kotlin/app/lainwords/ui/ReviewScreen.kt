@@ -111,15 +111,22 @@ import app.lainwords.data.VideoOutput
 
 /** The episode being watched: the video, the current line, who says it, and every line. */
 @Composable
-fun ReviewScreen(number: Int, textPath: String, onBack: () -> Unit) {
+fun ReviewScreen(number: Int, textPath: String, focus: app.lainwords.core.ClaudeFocus? = null, onBack: () -> Unit) {
     val app = LainApp.instance
     var loaded by remember { mutableStateOf<Pair<Session, File?>?>(null) }
+    var focusIds by remember { mutableStateOf<Set<Int>?>(null) }
+    val ctx = LocalContext.current
     var problem by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(number, textPath) {
         val s = app.settings.state.value
         val r = withContext(Dispatchers.IO) {
             runCatching {
-                val session = app.library.open(s, number, File(textPath))
+                var session = app.library.open(s, number, File(textPath))
+                if (focus != null) {
+                    val (withHints, ids) = app.lainwords.core.ClaudeLabels.apply(session, ClaudeAssets.labels(ctx), focus)
+                    session = withHints
+                    focusIds = ids
+                }
                 val video = Episodes.byNumber(Storage.videosIn(File(s.seriesDir)).map { it.name })[number]?.let { File(s.seriesDir, it) }
                 session to video
             }
@@ -133,18 +140,22 @@ fun ReviewScreen(number: Int, textPath: String, onBack: () -> Unit) {
             Page { Group("Не получилось открыть текст") { Hint(problem ?: "") } }
         }
         l == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-        else -> ReviewContent(number, l.first, l.second, onBack)
+        focus != null && focusIds?.isEmpty() == true -> Column(Modifier.fillMaxSize()) {
+            TopBar("Серия ${"%02d".format(number)} · ${focus.title}", onBack = onBack)
+            Page { Group("Здесь нечего проверять") { Hint("В этой серии нет реплик в разделе «${focus.title}».") } }
+        }
+        else -> ReviewContent(number, l.first, l.second, onBack, focusIds)
     }
 }
 
 @Composable
-private fun ReviewContent(number: Int, initial: Session, video: File?, onBack: () -> Unit) {
+private fun ReviewContent(number: Int, initial: Session, video: File?, onBack: () -> Unit, focus: Set<Int>? = null) {
     val app = LainApp.instance
     val context = LocalContext.current
     val settings by app.settings.state.collectAsState()
     val scope = rememberCoroutineScope()
     val toast = rememberToast()
-    val c = remember { ReviewController(app, initial, video, scope) }
+    val c = remember { ReviewController(app, initial, video, scope, focus) }
     // The video engine: not started again when it closed the app last time (until asked); its
     // libraries are loaded first by the app, catching the error the engine would close the app on.
     val closedLastTime = remember { Diagnostics.videoClosedAppLastTime() }
@@ -654,6 +665,12 @@ private fun LineCard(c: ReviewController, cur: Line?, index: Int, total: Int, on
                     color = if (cur.speaker == null) scheme.error else speakerColor(cur.speaker, scheme, dark),
                 )
                 if (Kinds.of(cur) == LineKind.SONG) Text(" · песня", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
+            cur.suggested?.takeIf { it != cur.speaker || !cur.reviewed }?.let { hint ->
+                Text(
+                    "Claude думает: $hint — «Верно, дальше» примет это",
+                    style = MaterialTheme.typography.bodySmall, color = scheme.tertiary,
+                )
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 AssistChip(onClick = { c.confirm() }, label = { Text("✓ Верно, дальше") })

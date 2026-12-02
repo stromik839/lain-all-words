@@ -26,6 +26,8 @@ data class Line(
     val sourceText: String = text,
     /** Not in the source file: added while watching. */
     val added: Boolean = false,
+    /** Who Claude thinks says it (a hint only: confirming it makes it the speaker). */
+    val suggested: String? = null,
 ) {
     val timeChanged: Boolean get() = startMs != sourceStartMs
     val textChanged: Boolean get() = text != sourceText
