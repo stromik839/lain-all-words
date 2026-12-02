@@ -8,12 +8,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import app.lainwords.LainApp
+import app.lainwords.core.ClaudeFocus
 
 /** The screens of the app. */
 sealed interface Screen {
     data object Setup : Screen
     data object Episodes : Screen
-    data class Review(val number: Int, val textPath: String, val focus: app.lainwords.core.ClaudeFocus? = null) : Screen
+    data class Review(val number: Int, val textPath: String, val focus: ClaudeFocus? = null) : Screen
     data object Settings : Screen
     data object Cast : Screen
 }

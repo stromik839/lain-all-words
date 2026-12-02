@@ -64,6 +64,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import app.lainwords.data.Diagnostics
+import app.lainwords.core.ClaudeFocus
+import app.lainwords.core.ClaudeLabel
+import app.lainwords.core.ClaudeLabels
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 
 /** The list of episodes: how far each one has got; one tap opens it. */
 @Composable
@@ -81,7 +87,7 @@ fun EpisodesScreen(nav: Navigator) {
     var crash by remember { mutableStateOf(Diagnostics.lastCrash()) }
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     // Claude's marking: go through only the doubtful lines, or the ones checked on frames
-    var claude by remember { mutableStateOf<app.lainwords.core.ClaudeFocus?>(null) }
+    var claude by remember { mutableStateOf<ClaudeFocus?>(null) }
     val claudeLabels = remember { ClaudeAssets.labels(context) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -160,7 +166,7 @@ fun EpisodesScreen(nav: Navigator) {
                 }
                 items(list, key = { it.number }) { e ->
                     val f = claude
-                    val extra = f?.let { "${it.title}: ${app.lainwords.core.ClaudeLabels.count(claudeLabels, e.number, it)}" }
+                    val extra = f?.let { "${it.title}: ${ClaudeLabels.count(claudeLabels, e.number, it)}" }
                     EpisodeCard(e, extra) {
                         val t = e.text
                         if (f != null && t != null) nav.open(Screen.Review(e.number, t.absolutePath, f)) else chosen = e
@@ -319,9 +325,9 @@ private fun EpisodeDialog(e: Episode, onDismiss: () -> Unit, onOpen: (File) -> U
 /** Which lines to go through: all of them, or only those Claude marked as doubtful / checked on frames. */
 @Composable
 private fun ClaudeModeCard(
-    current: app.lainwords.core.ClaudeFocus?,
-    labels: List<app.lainwords.core.ClaudeLabel>,
-    onChange: (app.lainwords.core.ClaudeFocus?) -> Unit,
+    current: ClaudeFocus?,
+    labels: List<ClaudeLabel>,
+    onChange: (ClaudeFocus?) -> Unit,
 ) {
     Card(
         Modifier.widthIn(max = 720.dp).fillMaxWidth(),
@@ -334,13 +340,13 @@ private fun ClaudeModeCard(
                 Hint("Разметка не найдена в приложении.")
                 return@Column
             }
-            val options = listOf<app.lainwords.core.ClaudeFocus?>(null) + app.lainwords.core.ClaudeFocus.entries
-            androidx.compose.material3.SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            val options = listOf<ClaudeFocus?>(null) + ClaudeFocus.entries
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 options.forEachIndexed { i, f ->
-                    androidx.compose.material3.SegmentedButton(
+                    SegmentedButton(
                         selected = current == f,
                         onClick = { onChange(f) },
-                        shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(i, options.size),
+                        shape = SegmentedButtonDefaults.itemShape(i, options.size),
                     ) {
                         val n = f?.let { x -> labels.count { it.matches(x) } }
                         Text(if (f == null) "Все" else "${f.title} $n", maxLines = 1)

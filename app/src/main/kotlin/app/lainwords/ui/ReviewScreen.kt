@@ -108,10 +108,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import app.lainwords.data.VideoOutput
+import app.lainwords.core.ClaudeFocus
+import app.lainwords.core.ClaudeLabels
 
 /** The episode being watched: the video, the current line, who says it, and every line. */
 @Composable
-fun ReviewScreen(number: Int, textPath: String, focus: app.lainwords.core.ClaudeFocus? = null, onBack: () -> Unit) {
+fun ReviewScreen(number: Int, textPath: String, focus: ClaudeFocus? = null, onBack: () -> Unit) {
     val app = LainApp.instance
     var loaded by remember { mutableStateOf<Pair<Session, File?>?>(null) }
     var focusIds by remember { mutableStateOf<Set<Int>?>(null) }
@@ -123,9 +125,9 @@ fun ReviewScreen(number: Int, textPath: String, focus: app.lainwords.core.Claude
             runCatching {
                 var session = app.library.open(s, number, File(textPath))
                 if (focus != null) {
-                    val (withHints, ids) = app.lainwords.core.ClaudeLabels.apply(session, ClaudeAssets.labels(ctx), focus)
-                    session = withHints
-                    focusIds = ids
+                    val applied: Pair<Session, Set<Int>> = ClaudeLabels.apply(session, ClaudeAssets.labels(ctx), focus)
+                    session = applied.first
+                    focusIds = applied.second
                 }
                 val video = Episodes.byNumber(Storage.videosIn(File(s.seriesDir)).map { it.name })[number]?.let { File(s.seriesDir, it) }
                 session to video
