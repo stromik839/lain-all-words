@@ -128,10 +128,19 @@ class ReviewController(
                 }
             }
             ReviewMode.FLOW -> {
-                val ls = review(s).lines
-                val i = Timing.indexAt(ls, pos)
-                if (i >= 0 && ls[i].id != session.cursorId) moveCursor(ls[i].id)
-                Timing.skipTarget(ls, pos, s.rules)?.let { p.seekTo(it) }
+                // all the lines of the episode decide where the video is (and the silences);
+                // in Claude's marking only its lines become the current one
+                val all = Review(session, s.skipSongs, s.skipSigns).lines
+                val i = Timing.indexAt(all, pos)
+                val cur = current
+                // just jumped to a line: the video starts a moment before it – the line before it
+                // must not take the cursor back (that was the "next goes back" loop)
+                val leadingIn = cur != null && pos < cur.startMs && pos >= Timing.leadIn(cur.startMs, s.rules) - 300
+                if (i >= 0 && !leadingIn) {
+                    val at = all[i]
+                    if (at.id != session.cursorId && (focus == null || at.id in focus)) moveCursor(at.id)
+                }
+                Timing.skipTarget(all, pos, s.rules)?.let { p.seekTo(it) }
             }
         }
     }
