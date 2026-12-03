@@ -138,7 +138,7 @@ class ReviewController(
                 val leadingIn = cur != null && pos < cur.startMs && pos >= Timing.leadIn(cur.startMs, s.rules) - 300
                 if (i >= 0 && !leadingIn) {
                     val at = all[i]
-                    if (at.id != session.cursorId && (focus == null || at.id in focus)) moveCursor(at.id)
+                    if (at.id != session.cursorId && (focus == null || at.id in focus || at.added)) moveCursor(at.id)
                 }
                 Timing.skipTarget(all, pos, s.rules)?.let { p.seekTo(it) }
             }
