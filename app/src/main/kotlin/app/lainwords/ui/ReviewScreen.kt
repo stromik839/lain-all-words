@@ -598,9 +598,11 @@ private fun Controls(c: ReviewController, settings: Settings) {
         }
         IconButton(onClick = { c.next() }) { Icon(Icons.Filled.SkipNext, "Следующая реплика") }
         TextButton(onClick = {
-            LainApp.instance.settings.update { it.copy(mode = if (it.mode == ReviewMode.LINE) ReviewMode.FLOW else ReviewMode.LINE) }
+            LainApp.instance.settings.update {
+                it.copy(mode = when (it.mode) { ReviewMode.LINE -> ReviewMode.FLOW; ReviewMode.FLOW -> ReviewMode.FREE; ReviewMode.FREE -> ReviewMode.LINE })
+            }
         }) {
-            Text(settings.mode.title + if (settings.rules.skipGaps) "" else " · без пропуска", style = MaterialTheme.typography.labelLarge)
+            Text(settings.mode.title + if (settings.mode != ReviewMode.FLOW || settings.rules.skipGaps) "" else " · без пропуска", style = MaterialTheme.typography.labelLarge)
         }
     }
 }

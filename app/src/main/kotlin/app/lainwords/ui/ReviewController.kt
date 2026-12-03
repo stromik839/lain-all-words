@@ -142,8 +142,17 @@ class ReviewController(
                 }
                 Timing.skipTarget(all, pos, s.rules)?.let { p.seekTo(it) }
             }
+            ReviewMode.FREE -> {
+                // just watching: nothing is skipped or stopped; the current line is the one said now
+                // (among all the lines, also in Claude's marking – what is heard is what is fixed)
+                val all = Review(session, s.skipSongs, s.skipSigns).lines
+                val i = Timing.indexAt(all, pos)
+                if (i >= 0 && all[i].id != session.cursorId) moveCursor(all[i].id)
+            }
         }
     }
+
+    private val free get() = settings.mode == ReviewMode.FREE
 
     private fun untilFor(line: Line): Long? {
         if (settings.mode != ReviewMode.LINE) return null
@@ -174,7 +183,7 @@ class ReviewController(
         val ls = lines()
         val i = ls.indexOfFirst { it.id == session.cursorId }
         val target = if (i < 0) ls.lastOrNull { it.startMs < (current?.startMs ?: 0L) } else ls.getOrNull(i - 1)
-        target?.let { goTo(it) }
+        target?.let { goTo(it, play = !free || player?.isPlaying == true) }
     }
 
     /**
@@ -198,8 +207,10 @@ class ReviewController(
             Timing.approach(nxt.startMs, p.position(), rules)?.let { p.seekTo(it) }
             playUntil = untilFor(nxt)
         } else {
+            val wasPlaying = p.isPlaying
             p.seekTo(Timing.leadIn(nxt.startMs, rules))
             playUntil = null
+            if (free && !wasPlaying) return
         }
         p.play()
     }
@@ -293,14 +304,14 @@ class ReviewController(
     fun pick(name: String) {
         val c = current ?: return
         edit { it.assign(c.id, name) }
-        if (settings.advanceOnPick) next()
+        if (settings.advanceOnPick && !free) next()
     }
 
     /** Nobody can tell who says it: marked so (left out of the data), on to the next one. */
     fun unknown() {
         val c = current ?: return
         edit { it.assign(c.id, UNKNOWN) }
-        next()
+        if (!free) next()
     }
 
     /** The line is right as it is: marked as looked at, on to the next one. */
@@ -308,7 +319,7 @@ class ReviewController(
         val c = current ?: return
         val hint = c.suggested
         edit { if (hint != null && (c.speaker == null || (focus != null && !c.reviewed))) it.assign(c.id, hint) else it.markReviewed(c.id) }
-        next()
+        if (!free) next()
     }
 
     private fun round10(ms: Long) = ((ms + 5) / 10) * 10
