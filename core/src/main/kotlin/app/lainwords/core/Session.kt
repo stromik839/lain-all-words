@@ -126,7 +126,7 @@ class Review(val session: Session, val skipSongs: Boolean, val skipSigns: Boolea
         LineKind.SPEECH -> true
     }
 
-    val lines: List<Line> = session.lines.filter { (focus == null || it.id in focus) && (focus != null || visible(it)) }
+    val lines: List<Line> = session.lines.filter { (focus == null || it.id in focus || it.added) && (focus != null || visible(it)) }
     val done: Int = lines.count { it.reviewed }
     val total: Int = lines.size
     val lainLines: Int = session.lines.count { Cast.isLain(it.speaker) }
